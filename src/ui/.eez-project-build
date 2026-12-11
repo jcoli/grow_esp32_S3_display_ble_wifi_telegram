@@ -1,0 +1,27 @@
+{
+  "files": [
+    "actions.h",
+    "eez-flow.cpp",
+    "eez-flow.h",
+    "fonts.h",
+    "images.c",
+    "images.h",
+    "screens.c",
+    "screens.h",
+    "structs.h",
+    "styles.c",
+    "styles.h",
+    "ui.c",
+    "ui.h",
+    "ui_image_bt_green.c",
+    "ui_image_bt_red.c",
+    "ui_image_green_tomato.c",
+    "ui_image_home_green.c",
+    "ui_image_home_red.c",
+    "ui_image_logo_3.c",
+    "ui_image_wifi_16.c",
+    "ui_image_wifi_16_green.c",
+    "ui_image_wifi_16_red.c",
+    "vars.h"
+  ]
+}
