@@ -1,24 +1,15 @@
-#include "uart_hal.h"
-#include "uart_protocol.h"
-#include "driver/uart.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
+#include "uart_hal_esp32.h"
 
+// ============================================================================
+// HAL da UART sobre o driver ESP-IDF (UART1).
+// Ajuste PORT/PINOS conforme a fiacao real do ESP32-S3.
+// ============================================================================
 #define UART_PORT_NUM    UART_NUM_1
 #define UART_TX_PIN      17
 #define UART_RX_PIN      18
 #define UART_BAUD        115200
 
-static void uart_rx_task(void* arg) {
-    uint8_t buf[64];
-    while (1) {
-        int n = uart_read_bytes(UART_PORT_NUM, buf, sizeof(buf),
-                                pdMS_TO_TICKS(20));
-        for (int i = 0; i < n; i++) {
-            uart_protocol_rx_byte_isr(buf[i]);
-        }
-    }
-}
+static bool _uart_started = false;
 
 void uart_hal_init(void) {
     uart_config_t cfg = {
@@ -33,14 +24,23 @@ void uart_hal_init(void) {
     uart_param_config(UART_PORT_NUM, &cfg);
     uart_set_pin(UART_PORT_NUM, UART_TX_PIN, UART_RX_PIN,
                  UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-
-    xTaskCreate(uart_rx_task, "uart_rx", 4096, NULL, 5, NULL);
+    _uart_started = true;
 }
 
+// Chamado por uart_protocol_poll() — drena o RX do driver ESP-IDF
+// e empurra os bytes para o ring do protocolo. Timeout 0 = não bloqueante.
+void uart_hal_rx_pump(void) {
+    if (!_uart_started) return;
+    uint8_t buf[64];
+    int n = uart_read_bytes(UART_PORT_NUM, buf, sizeof(buf), 0);
+    for (int i = 0; i < n; i++) {
+        uart_protocol_rx_byte_isr(buf[i]);
+    }
+}
+
+// Envia tudo o que estiver no ring de TX do protocolo.
 void uart_hal_tx_kick(void) {
-    // Envia tudo o que estiver no ring de TX (bloqueante apenas no
-    // esvaziamento do buffer; no ESP32 o volume é pequeno e o FreeRTOS
-    // dá conta sem travar o loop de UI).
+    if (!_uart_started) return;
     int b;
     while ((b = uart_protocol_tx_next_byte_isr()) >= 0) {
         uint8_t byte = (uint8_t)b;

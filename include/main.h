@@ -17,6 +17,11 @@
 #include "eez_vars.h"
 #include "greenhouse_storage_null.h"
 
+#include "uart_hal_esp32.h"   // puxa uart_hal.h tambem
+#include "uart_protocol.h"
+#include "esp32_accept_peer.h"
+#include "greenhouse_storage_null.h"
+
 
 
 

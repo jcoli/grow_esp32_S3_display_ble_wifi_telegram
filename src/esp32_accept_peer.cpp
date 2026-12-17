@@ -1,9 +1,10 @@
-#include "uart_protocol.h"
+#include "esp32_accept_peer.h"
 
-// ESP32 é o gateway/HMI: aceita frames do STM32 (fonte da verdade) e
-// do próprio ID. Qualquer outro peer é encaminhado ao foreign_cb.
+// Ajuste conforme a estufa: STM32_ID é o GH_LOCAL_ID configurado no firmware do STM32.
+#ifndef STM32_GH_ID
+#define STM32_GH_ID 1
+#endif
+
 bool esp32_accept_peer(uint8_t from) {
-    // ID do STM32 que alimenta este gateway. Configure conforme a estufa.
-    const uint8_t stm32_id = 1;
-    return (from == stm32_id);
+    return (from == STM32_GH_ID);
 }
