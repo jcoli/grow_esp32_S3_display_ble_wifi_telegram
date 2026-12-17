@@ -1,4 +1,24 @@
-#include "greenhouse_instance.h"
+/**
+Version: 1a
+Tecnocoli - 04/2026
+jcoli - Jeferson Coli - jcoli@tecnocoli.com.br
+STM32F407VET6 - Grown
+**/
 
-// Instância única global. Toda a UI e o loop UART leem/escrevem aqui.
-Greenhouse gh;
+#include "greenhouse.h"
+// Não precisamos incluir eprom.h aqui porque a classe Greenhouse
+// já usa as funções de eprom.h internamente via linkage global
+
+// ============================================================================
+// INSTÂNCIA GLOBAL ÚNICA
+// ============================================================================
+
+/**
+ * @brief Instância única da estufa
+ * 
+ * Parâmetros:
+ * - gh_id = 1: ID lógico da estufa (para múltiplas estufas no futuro)
+ * - eeprom_base = 16384: Endereço base na SPI Flash para Service 1
+ *   (compatível com var_grow_1[i].eprom_address do seu código original)
+ */
+Greenhouse gh(1, 16384);

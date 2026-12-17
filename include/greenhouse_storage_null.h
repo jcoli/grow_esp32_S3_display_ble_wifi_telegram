@@ -4,7 +4,6 @@
 #include <Arduino.h>
 #include "greenhouse_storage.h"
 
-// Backend ESP32: no-op. RAM-Only, a verdade mora no STM32.
 class GreenhouseStorageNull : public GreenhouseStorage {
 public:
     bool writeShort(uint32_t addr, int16_t value) override;
@@ -19,4 +18,4 @@ public:
 
 extern GreenhouseStorageNull storage_null;
 
-#endif // GREENHOUSE_STORAGE_NULL_H
+#endif

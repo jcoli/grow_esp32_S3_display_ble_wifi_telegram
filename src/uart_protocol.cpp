@@ -1,173 +1,263 @@
 #include "uart_protocol.h"
+#include "uart_hal.h"
+#include "greenhouse_instance.h"
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
 
+// ===================== Buffers circulares =====================
+typedef struct {
+    uint8_t  buf[UART_RX_BUFFER_SIZE];
+    volatile uint16_t head;
+    volatile uint16_t tail;
+} RingBuffer;
 
-static HardwareSerial UartLink(UART_PORT_NUM);
-static char   rxBuf[UART_RX_BUF_SIZE];
-static size_t rxLen = 0;
-static UartRxCallback rx_callback = nullptr;
+static RingBuffer rx_ring;
+static RingBuffer tx_ring;
 
-static inline bool service_is_float (uint8_t svc) { return svc == 2; }
-static inline bool service_is_string(uint8_t svc) { return svc == 7; }
-
-void uart_set_rx_callback(UartRxCallback cb) {
-    rx_callback = cb;
+static inline bool rb_is_empty(const RingBuffer* rb) {
+    return rb->head == rb->tail;
 }
 
+static inline void rb_push(RingBuffer* rb, uint8_t byte) {
+    uint16_t next = (rb->head + 1) % UART_RX_BUFFER_SIZE;
+    if (next != rb->tail) {
+        rb->buf[rb->head] = byte;
+        rb->head = next;
+    }
+}
 
-static void process_line(char* line) {
-    // Ignora datetime do STM32 (9,9,9,...) — ESP32 tem RTC próprio
-    if (strncmp(line, "9,9,9,", 6) == 0) {
-    int yy, mo, dd, hh, mi, ss;
-    if (sscanf(line, "9,9,9,%d,%d,%d,%d,%d,%d",
-               &yy, &mo, &dd, &hh, &mi, &ss) == 6) {
-        // Garante TZ (Brasil UTC-3) — idempotente, caso o WiFi ainda não tenha subido
-        setenv("TZ", "UTC3", 1);
-        tzset();
+static inline bool rb_pop(RingBuffer* rb, uint8_t* out) {
+    if (rb_is_empty(rb)) return false;
+    *out = rb->buf[rb->tail];
+    rb->tail = (rb->tail + 1) % UART_RX_BUFFER_SIZE;
+    return true;
+}
 
-        struct tm t;
-        memset(&t, 0, sizeof(t));
-        t.tm_year  = 100 + yy;   // 2000+yy - 1900  (26 → 126 = 2026)
-        t.tm_mon   = mo - 1;     // 0-11
-        t.tm_mday  = dd;
-        t.tm_hour  = hh;
-        t.tm_min   = mi;
-        t.tm_sec   = ss;
-        t.tm_isdst = -1;
+// ===================== Callbacks =====================
+static uart_accept_peer_cb_t   accept_peer_cb = nullptr;
+static uart_foreign_frame_cb_t foreign_cb     = nullptr;
+static uart_command_cb_t       command_cb     = nullptr;
 
-        time_t epoch = mktime(&t);          // interpreta como local (TZ)
-        struct timeval tv = { .tv_sec = epoch, .tv_usec = 0 };
-        settimeofday(&tv, nullptr);
+void uart_protocol_set_accept_peer_callback(uart_accept_peer_cb_t cb) {
+    accept_peer_cb = cb;
+}
 
-        // Serial.printf("[RTC] set %04d-%02d-%02d %02d:%02d:%02d (epoch=%ld)\n",
-                    //   2000 + yy, mo, dd, hh, mi, ss, (long)epoch);
-        }
+void uart_protocol_set_foreign_callback(uart_foreign_frame_cb_t cb) {
+    foreign_cb = cb;
+}
+
+void uart_protocol_set_command_callback(uart_command_cb_t cb) {
+    command_cb = cb;
+}
+
+// ===================== Máquina de estados =====================
+// Formato: <from>,<service>,<pid>,<value>,#
+// O ',#' final é trailer: o '#' fecha o frame; a vírgula anterior é opcional.
+// O <value> pode conter vírgulas internas (ex.: listas em Service 5).
+
+typedef enum {
+    ST_WAIT_FIELD_START,
+    ST_COLLECT_FROM,
+    ST_COLLECT_SERVICE,
+    ST_COLLECT_PID,
+    ST_COLLECT_VALUE,
+    ST_COLLECT_VALUE_TRAILER,
+    ST_FRAME_COMPLETE
+} ParseState;
+
+static ParseState state = ST_WAIT_FIELD_START;
+static char       field_buf[UART_MAX_FRAME_LEN];
+static uint8_t    field_idx   = 0;
+static uint8_t    field_count = 0;
+
+static uint8_t  frame_from    = 0;
+static uint8_t  frame_service = 0;
+static uint16_t frame_pid     = 0;
+static char     frame_value[UART_MAX_FRAME_LEN];
+
+static void reset_frame(void) {
+    state = ST_WAIT_FIELD_START;
+    field_idx = 0;
+    field_count = 0;
+    frame_from = 0;
+    frame_service = 0;
+    frame_pid = 0;
+    frame_value[0] = '\0';
+}
+
+// Finaliza o frame (4 campos obrigatórios) e despacha.
+static void commit_frame(void) {
+    if (field_count != 4) {
+        reset_frame();
         return;
     }
 
-    if (strncmp(line, "1,0x09,3,1", 10) == 0) {
-        // Recoloca o finalizador que o App Android espera
-        strcat(line, ",#"); 
-        
-        Serial.printf("⚡ LifeBit PONG interceptado e enviado ao BLE: %s\n", line);
-        
-        // Envia direto para o BLE, bypassando o parser atoi (que falharia com "0x09")
-        ble_send_raw_notification(line);
-        
-        return; 
+    bool accept_local =
+        (frame_from == GH_LOCAL_ID) ||
+        (frame_from == GH_BROADCAST_ID) ||
+        (accept_peer_cb && accept_peer_cb(frame_from));
+
+    if (accept_local) {
+        // 1) Atualiza a fonte da verdade local.
+        gh.setValueByServicePID(frame_service, frame_pid, frame_value);
+
+        // 2) Dispara efeitos colaterais (STM32: aciona hardware).
+        if (command_cb) {
+            command_cb(frame_service, frame_pid, frame_value);
+        }
+    } else if (foreign_cb) {
+        // Frame de outra estufa: encaminha ao roteador.
+        foreign_cb(frame_from, frame_service, frame_pid, frame_value);
     }
 
-    // Formato: "<from>,<service>,<pid>,<value>,"
-    char* p1 = strchr(line, ',');
-    if (!p1) return;
-    char* p2 = strchr(p1 + 1, ',');
-    if (!p2) return;
-    char* p3 = strchr(p2 + 1, ',');
-    if (!p3) return;
-
-    *p1 = '\0';
-    *p2 = '\0';
-    *p3 = '\0';
-
-    const uint8_t service = (uint8_t)atoi(p1 + 1);
-    const int32_t pid     = (int32_t)atol(p2 + 1);
-    char*         value   = p3 + 1;
-
-    // Limpa vírgula/espaços finais do value ("Rosswel," → "Rosswel")
-    int len = strlen(value);
-    while (len > 0 && (value[len-1] == ',' || value[len-1] == ' ' ||
-                       value[len-1] == '\r' || value[len-1] == '\n')) {
-        value[--len] = '\0';
-    }
-
-    // Serial.printf("[UART] svc=%u pid=%ld val='%s'\n", service, (long)pid, value);
-
-    if (rx_callback) rx_callback(service, pid, value);
-
-    if (service == 8) {
-        gh.setAlarmValue(pid, (int32_t)atol(value));
-    } else if (service_is_float(service)) {
-        gh.setFloat(service, pid, (float)atof(value));
-    } else if (service_is_string(service)) {
-        gh.setString(service, pid, value);
-    } else {
-        gh.setInt(service, pid, (int32_t)atol(value));
-    }
+    reset_frame();
 }
 
+static void parse_byte(uint8_t byte) {
+    char c = (char)byte;
 
-void uart_protocol_init() {
-    UartLink.begin(UART_BAUD, SERIAL_8N1, UART_RX_PIN, UART_TX_PIN);
-    rxLen = 0;
-}
+    switch (state) {
+    case ST_WAIT_FIELD_START:
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') return;
+        if (c == ',') return;
+        if (c == '#') { reset_frame(); return; }
+        field_idx = 0;
+        field_buf[field_idx++] = c;
+        state = ST_COLLECT_FROM;
+        break;
 
-void uart_protocol_loop() {
-    while (UartLink.available() > 0) {
-        const char c = (char)UartLink.read();
+    case ST_COLLECT_FROM:
+        if (c == ',') {
+            field_buf[field_idx] = '\0';
+            frame_from = (uint8_t)atoi(field_buf);
+            field_idx = 0; field_count = 1;
+            state = ST_COLLECT_SERVICE;
+        } else if (c == '#') {
+            reset_frame();
+        } else {
+            if (field_idx < UART_MAX_FRAME_LEN - 1)
+                field_buf[field_idx++] = c;
+        }
+        break;
 
+    case ST_COLLECT_SERVICE:
+        if (c == ',') {
+            field_buf[field_idx] = '\0';
+            frame_service = (uint8_t)atoi(field_buf);
+            field_idx = 0; field_count = 2;
+            state = ST_COLLECT_PID;
+        } else if (c == '#') {
+            reset_frame();
+        } else {
+            if (field_idx < UART_MAX_FRAME_LEN - 1)
+                field_buf[field_idx++] = c;
+        }
+        break;
+
+    case ST_COLLECT_PID:
+        if (c == ',') {
+            field_buf[field_idx] = '\0';
+            frame_pid = (uint16_t)atoi(field_buf);
+            field_idx = 0; field_count = 3;
+            state = ST_COLLECT_VALUE;
+        } else if (c == '#') {
+            reset_frame();
+        } else {
+            if (field_idx < UART_MAX_FRAME_LEN - 1)
+                field_buf[field_idx++] = c;
+        }
+        break;
+
+    case ST_COLLECT_VALUE:
         if (c == '#') {
-            if (rxLen > 0) {
-                rxBuf[rxLen] = '\0';
-                process_line(rxBuf);
-                rxLen = 0;
-            }
+            field_buf[field_idx] = '\0';
+            strncpy(frame_value, field_buf, UART_MAX_FRAME_LEN - 1);
+            frame_value[UART_MAX_FRAME_LEN - 1] = '\0';
+            field_count = 4;
+            state = ST_FRAME_COMPLETE;
+        } else if (c == ',') {
+            state = ST_COLLECT_VALUE_TRAILER;
+        } else {
+            if (field_idx < UART_MAX_FRAME_LEN - 1)
+                field_buf[field_idx++] = c;
         }
-        else if (c == '\n' || c == '\r') {
-            continue;
+        break;
+
+    case ST_COLLECT_VALUE_TRAILER:
+        if (c == '#') {
+            field_buf[field_idx] = '\0';
+            strncpy(frame_value, field_buf, UART_MAX_FRAME_LEN - 1);
+            frame_value[UART_MAX_FRAME_LEN - 1] = '\0';
+            field_count = 4;
+            state = ST_FRAME_COMPLETE;
+        } else {
+            // Vírgula faz parte do value.
+            if (field_idx < UART_MAX_FRAME_LEN - 1)
+                field_buf[field_idx++] = ',';
+            if (field_idx < UART_MAX_FRAME_LEN - 1)
+                field_buf[field_idx++] = c;
+            state = ST_COLLECT_VALUE;
         }
-        else {
-            if (rxLen < (UART_RX_BUF_SIZE - 1)) {
-                rxBuf[rxLen++] = c;
-            } else {
-                rxLen = 0;
-            }
+        break;
+
+    case ST_FRAME_COMPLETE:
+        reset_frame();
+        break;
+    }
+}
+
+// ===================== Interface pública =====================
+void uart_protocol_init(void) {
+    rx_ring.head = rx_ring.tail = 0;
+    tx_ring.head = tx_ring.tail = 0;
+    reset_frame();
+    uart_hal_init();
+}
+
+void uart_protocol_poll(void) {
+    uart_hal_rx_pump();   // NOVO: puxa bytes do HardwareSerial
+
+    uint8_t byte;
+    while (rb_pop(&rx_ring, &byte)) {
+        parse_byte(byte);
+        if (state == ST_FRAME_COMPLETE) {
+            commit_frame();
         }
     }
+}
 
-    if (gh.alarm_acked != 0) {
-        uart_send_ack_alarms();
-        gh.alarm_acked = 0;
+bool uart_send_value(uint8_t from, uint8_t service, uint16_t pid,
+                     const char* value_str) {
+    char frame[UART_MAX_FRAME_LEN];
+    int len = snprintf(frame, sizeof(frame), "%u,%u,%u,%s,#",
+                       (unsigned)from, (unsigned)service,
+                       (unsigned)pid, value_str ? value_str : "");
+    if (len <= 0 || len >= (int)sizeof(frame)) return false;
+
+    uint16_t free_space =
+        (tx_ring.tail - tx_ring.head - 1 + UART_TX_BUFFER_SIZE)
+        % UART_TX_BUFFER_SIZE;
+    if ((uint16_t)len > free_space) return false;
+
+    for (int i = 0; i < len; i++) {
+        rb_push(&tx_ring, (uint8_t)frame[i]);
     }
+
+    uart_hal_tx_kick();
+    return true;
 }
 
-
-void uart_send_int(uint8_t service, int32_t pid, int32_t value) {
-    // Serial.println("uart: uart_send_int");
-    char buf[UART_TX_BUF_SIZE];
-    int n = snprintf(buf, sizeof(buf), "%u,%ld,%ld, #", (unsigned)service, (long)pid, (long)value);
-    if (n > 0 && n < (int)sizeof(buf)) UartLink.write((const uint8_t*)buf, (size_t)n);
+bool uart_send_local(uint8_t service, uint16_t pid, const char* value_str) {
+    return uart_send_value(GH_LOCAL_ID, service, pid, value_str);
 }
 
-void uart_send_float(uint8_t service, int32_t pid, float value) {
-    // Serial.println("uart: uart_send_float");
-    char buf[UART_TX_BUF_SIZE];
-    int n = snprintf(buf, sizeof(buf), "%u,%ld,%.3f, #", (unsigned)service, (long)pid, (double)value);
-    if (n > 0 && n < (int)sizeof(buf)) UartLink.write((const uint8_t*)buf, (size_t)n);
+void uart_protocol_rx_byte_isr(uint8_t byte) {
+    rb_push(&rx_ring, byte);
 }
 
-void uart_send_string(uint8_t service, int32_t pid, const char* value) {
-    // Serial.println("uart: uart_send_string");
-    if (!value) return;
-    char buf[UART_TX_BUF_SIZE];
-    int n = snprintf(buf, sizeof(buf), "%u,%ld,%s, #", (unsigned)service, (long)pid, value);
-    if (n > 0 && n < (int)sizeof(buf)) UartLink.write((const uint8_t*)buf, (size_t)n);
+int uart_protocol_tx_next_byte_isr(void) {
+    uint8_t byte;
+    if (!rb_pop(&tx_ring, &byte)) return -1;
+    return (int)byte;
 }
-
-void uart_send_datetime(const char* datetime_str) {
-    // Serial.println("uart: uart_send_datetime");
-    if (!datetime_str) return;
-    char buf[UART_TX_BUF_SIZE];
-    int n = snprintf(buf, sizeof(buf), "9,9,9,%s, #", datetime_str);
-    if (n > 0 && n < (int)sizeof(buf)) UartLink.write((const uint8_t*)buf, (size_t)n);
-}
-
-void uart_send_ack_alarms() {
-    // Serial.println("uart: uart_send_ack_alarms");
-    uart_send_int(8, ALARM_PID_ACK_CMD, 1);
-}
-
-void uart_send_raw(const char* raw_msg) {
-    // Serial.println("uart: uart_send_raw");
-    if (!raw_msg) return;
-    UartLink.write((const uint8_t*)raw_msg, strlen(raw_msg));
-}
-

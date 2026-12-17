@@ -1,6 +1,5 @@
 #include "greenhouse_storage_null.h"
 
-// ESP32 é RAM-Only: leituras retornam defaults, escritas são no-op.
 bool GreenhouseStorageNull::writeShort(uint32_t, int16_t) { return true; }
 bool GreenhouseStorageNull::writeByte(uint32_t, uint8_t) { return true; }
 bool GreenhouseStorageNull::writeString(uint32_t, const String&) { return true; }
