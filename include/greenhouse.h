@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "greenhouse_storage.h"
+
 // --- Limites da tabela ---
 #define GH_MAX_VARS     128
 #define GH_STR_MAX_LEN  64

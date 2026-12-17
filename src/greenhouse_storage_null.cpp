@@ -1,11 +1,12 @@
-#include "greenhouse_storage.h"
+#include "greenhouse_storage_null.h"
 
-// ESP32 é RAM-Only: não persiste nada. A verdade mora no STM32.
-class GreenhouseStorageNull : public GreenhouseStorage {
-public:
-    bool save(uint16_t, const char*) override { return false; }
-    bool load(uint16_t, char*, size_t) override { return false; }
-    bool erase(uint16_t) override { return false; }
-};
+bool GreenhouseStorageNull::writeShort(uint32_t, int16_t)   { return true; }
+bool GreenhouseStorageNull::writeByte(uint32_t, uint8_t)    { return true; }
+bool GreenhouseStorageNull::writeString(uint32_t, const String&) { return true; }
+bool GreenhouseStorageNull::eraseSector(uint32_t)           { return true; }
+
+int16_t GreenhouseStorageNull::readShort(uint32_t)          { return 0; }
+uint8_t GreenhouseStorageNull::readByte(uint32_t)           { return 0; }
+String  GreenhouseStorageNull::readString(uint32_t)         { return ""; }
 
 GreenhouseStorageNull storage_null;
