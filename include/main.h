@@ -15,6 +15,7 @@
 #include "uart_protocol.h"
 #include "system_control.h"
 #include "eez_vars.h"
+#include "greenhouse_storage_null.h"
 
 
 

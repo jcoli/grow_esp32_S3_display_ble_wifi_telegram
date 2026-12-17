@@ -8,9 +8,16 @@ void setup() {
     gh.begin();
     
     // 2. Inicializa a UART com o STM32
+    gh.setStorage(&storage_null);   // RAM-Only
+    // NÃO chamar gh.loadAll() — não há o que carregar.
+
+    uart_protocol_set_accept_peer_callback(esp32_accept_peer);
+    uart_protocol_set_foreign_callback(nullptr);   // ou publicar MQTT
+    uart_protocol_set_command_callback(nullptr);   // UI só lê o gh
     uart_protocol_init();
     
     // 3. Registra o callback de controle (Service 6 e BLE)
+
     system_control_init();
     
     // 4. Inicializa Apenas o Display (Hardware)
@@ -21,6 +28,7 @@ void setup() {
 
 void loop() {
     // Comunicação não-bloqueante
+    uart_protocol_poll();
     uart_protocol_loop();
     handleWiFiLoop();
     handleMQTTLoop();
