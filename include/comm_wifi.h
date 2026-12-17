@@ -14,7 +14,6 @@ espwroom32 - Grown
 #include <WiFiUdp.h>
 #include <NTPClient.h>
 #include <time.h>        // ← necessário para strftime
-#include "comm_serial.h"
 #include "defines.h"
 #include "mqtt_control.h"
 #include "display.h"
@@ -22,26 +21,19 @@ espwroom32 - Grown
 #include "ui/vars.h"
 #include "ui/screens.h"
 #include "comm_telegram.h"
+#include "uart_protocol.h"
+#include "greenhouse_instance.h" // Para atualizar o gh
+#include <time.h>
 
 #define WIFI_SSID "Area51"
 #define WIFI_PASS "shady6565"
 #define NTP_SERVER "pool.ntp.org"
 #define GMT_OFFSET_SEC (-3 * 3600)  // UTC-3
 
-extern bool wifi_enabled;
-// extern bool wifi_alive;
 extern bool wifi_connected;
-
-extern String dateTimeActual;
-extern unsigned long epoch;
- 
-extern String Ssid[2][10];
-extern String ssid_name;
-extern String ssid_pwd;
-extern String ha_ip;
-extern String ha_user;
-extern String ha_pwd;
-
+extern bool wifi_enabled;
+extern bool bt_connected;
+extern bool ha_connected;
 
 static WiFiUDP ntpUDP;
 static NTPClient timeClient(ntpUDP, NTP_SERVER, GMT_OFFSET_SEC);
@@ -52,7 +44,7 @@ static bool tzConfigured = false;
 
 
 
-void initWiFi(); 
+void initWiFi();  
 void handleWiFiLoop();
 void sendTimeToSTM32();
 String buildDateTimeMessage();

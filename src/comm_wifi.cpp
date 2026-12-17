@@ -8,20 +8,24 @@ ESP32 - Grown
 #include "comm_wifi.h"
 
 
-
-
 void initWiFi() {
-  Serial.print("Conectando ao Wi-Fi: ");
-  // delay(1000);
+  String ssid = gh.getString(7, 0, ""); // PID 0 = SSID
+  String pwd  = gh.getString(7, 1, ""); // PID 1 = Password
+
+  Serial.println("📶 Init WIFI");
+    
+  if (ssid.length() == 0) {
+      Serial.println("❌ SSID não configurado pelo STM32!");
+      return;
+  }
+
+  Serial.println("📶 Init WIFI 1");
+  
   if (wifi_enabled){
-    Serial.print(ssid_name);
-    Serial.print(",");
-    Serial.println(ssid_pwd);
+    WiFi.begin(ssid.c_str(), pwd.c_str());
     delay(200);
-    WiFi.begin(ssid_name, ssid_pwd);
 
     int tent = 0;
-  
     while ((WiFi.status() != WL_CONNECTED) && (tent<5) && (wifi_enabled)) {
       delay(500);
       tent++;
@@ -32,28 +36,31 @@ void initWiFi() {
           Serial.println("\n✅ Wi-Fi conectado");
           wifi_connected = true;
           sendWiFiStatus(wifi_connected);
+          
           if (!tzConfigured) {
-              setenv("TZ", "UTC3", 1); // Ex: UTC-3 = Brasília
+              setenv("TZ", "UTC3", 1); 
               tzset();
               tzConfigured = true;
           }
           timeClient.begin();
-          timeClient.setTimeOffset(0); // TZ já configurado
+          timeClient.setTimeOffset(0); 
           wifiInitialized = true;
-          String msg = buildDateTimeMessage();
-          forwardToSTM32(msg.c_str(), msg.length());
+          
+          // CORRIGIDO: Envia datetime usando a nova função
+          sendTimeToSTM32(); 
+          
           delay(3000);
           initTelegramBot();
         }else{
-          Serial.println("\n✅ Wi-Fi falhou");
+          Serial.println("\n❌ Wi-Fi falhou");
           wifi_connected = false;
           sendWiFiStatus(wifi_connected);
-          
     }
     delay(500);
   }
-
 }
+
+
 
 String getFormattedDateTime() {
   if (!wifi_connected) return "1970-01-01 00:00:00";
@@ -71,54 +78,67 @@ String getFormattedDateTime() {
 }
 
 void sendTimeToSTM32() {
-  if (!wifi_connected) return;
-//   String dateTime = getFormattedDateTime();
-  String msg = buildDateTimeMessage();
-        
-  
-  Display::update();
-  
-  forwardToSTM32(msg.c_str(), msg.length());
-  Serial.println("⏰ Hora enviada: " + msg); 
+    if (!wifi_connected) return;
+
+    timeClient.update();
+    time_t now = timeClient.getEpochTime();
+    struct tm *tm_info = localtime(&now);
+
+    // 1. Atualiza o gh local (Single Source of Truth) para o Display
+    char time_str[16];
+    char date_str[16];
+    snprintf(time_str, sizeof(time_str), "%02d:%02d", tm_info->tm_hour, tm_info->tm_min);
+    snprintf(date_str, sizeof(date_str), "%02d/%02d", tm_info->tm_mday, tm_info->tm_mon + 1);
+    
+    gh.setString(7, 0, time_str); // PID 0 = Hora para a tela
+    gh.setString(7, 1, date_str); // PID 1 = Data para a tela
+
+    // 2. Monta a string de data/hora para o STM32 (Ano,Mes,Dia,Hora,Min,Seg,DiaSem)
+    char datetime_payload[64];
+    snprintf(datetime_payload, sizeof(datetime_payload), 
+             "%d,%d,%d,%d,%d,%d,%d",
+             tm_info->tm_year + 1900,
+             tm_info->tm_mon + 1,
+             tm_info->tm_mday,
+             tm_info->tm_hour,
+             tm_info->tm_min,
+             tm_info->tm_sec,
+             tm_info->tm_wday + 1);
+
+    // 3. Envia para o STM32 usando a função dedicada
+    uart_send_datetime(datetime_payload);
+    
+    Serial.printf("⏰ Hora enviada ao STM32: %s\n", datetime_payload); 
 }
+
 
 void handleWiFiLoop() {
   wl_status_t status = WiFi.status();
 
-  if (status ==  WiFi.status() && wifi_enabled) {
-    
+  if (status == WL_CONNECTED && wifi_enabled) { // Corrigido: WL_CONNECTED em vez de WiFi.status()
     if (!wifi_connected ) {
-      wifi_connected = false;
-      sendWiFiStatus(false);
-      initWiFi();
-      Serial.println("📶 Wi-Fi status 1 " );  
-      // Configura fuso horário na primeira conexão
+      wifi_connected = true;
+      sendWiFiStatus(true);
+      
       if (!tzConfigured) {
-        setenv("TZ", "UTC3", 1); // Ex: UTC-3 = Brasília
+        setenv("TZ", "UTC3", 1); 
         tzset();
         tzConfigured = true;
       }
 
-      // Inicializa NTP na primeira conexão
       if (!wifiInitialized) {
         timeClient.begin();
-        timeClient.setTimeOffset(0); // TZ já configurado
+        timeClient.setTimeOffset(0); 
         wifiInitialized = true;
-        String msg = buildDateTimeMessage();
-        forwardToSTM32(msg.c_str(), msg.length());
+        sendTimeToSTM32(); // CORRIGIDO
       } 
-      if (wifi_connected){
-        // mqttInit();
-         sendWiFiStatus(true);
-    
-      }
-      
     }
   } else {
-    
-    
-    // Tenta reconectar automaticamente
     if (status == WL_DISCONNECTED && wifi_enabled) {
+      if (wifi_connected) {
+        wifi_connected = false;
+        sendWiFiStatus(false);
+      }
       WiFi.reconnect();
     }
   }  
@@ -128,46 +148,33 @@ void handleWiFiLoop() {
   }
 }
 
+// CORRIGIDO: Retorna apenas os números, sem o 9,9,9 e sem o #
 String buildDateTimeMessage() {
   if (!wifi_connected) {
-    return "9,9,3,0,0,0,0,0,0,#";
+    return "0,0,0,0,0,0,0";
   }
 
   timeClient.update();
   time_t now = timeClient.getEpochTime();
+  struct tm *tm_info = localtime(&now);
 
-  struct tm *tm_info = localtime(&now); // converte para fuso local
-  struct tm *utc = gmtime(&now);
-  struct tm *local = localtime(&now);
-
-  Serial.printf("UTC:  %02d:%02d\n", utc->tm_hour, utc->tm_min);
-  Serial.printf("Local: %02d:%02d\n", local->tm_hour, local->tm_min);
-
-  String datetime = "";
-  
-        datetime = String(tm_info->tm_year + 1900) + "," + // ano
-                    String(tm_info->tm_mon + 1) + "," +  // mês (0-11 → +1)
-                    String(tm_info->tm_mday) + "," +     // dia (1-31)
-                    String(tm_info->tm_hour) + "," +
-                    String(tm_info->tm_min) + "," +
-                    String(tm_info->tm_sec) + "," +
-                    String(tm_info->tm_wday + 1); // domingo = 0 → +1 para 1-7
-  
-
-                        
-
-  return "9,9,9," + datetime + ",#";
+  char buffer[64];
+  snprintf(buffer, sizeof(buffer), "%d,%d,%d,%d,%d,%d,%d",
+           tm_info->tm_year + 1900,
+           tm_info->tm_mon + 1,
+           tm_info->tm_mday,
+           tm_info->tm_hour,
+           tm_info->tm_min,
+           tm_info->tm_sec,
+           tm_info->tm_wday + 1);
+  return String(buffer);
 }
 
 
 
+
 void sendWiFiStatus(bool connected) {
-  static bool lastReported = !connected; // força envio inicial
-  Serial.println("📶 Wi-Fi status: " );
-  // if (connected != lastReported) {
-    String msg = "0,0x03,0x04," + String(connected ? "1" : "0") + ",#";
-    forwardToSTM32(msg.c_str(), msg.length());
-    // Serial.println("📶 Wi-Fi status: " + String(connected ? "conectado" : "desconectado"));
-    // lastReported = connected;
-  // }
+  // CORRIGIDO: Usando o novo protocolo (Service 1, PID 4 = WiFi)
+  uart_send_int(1, 4, connected ? 1 : 0);
+  Serial.println("📶 Wi-Fi status: " + String(connected ? "conectado" : "desconectado"));
 }

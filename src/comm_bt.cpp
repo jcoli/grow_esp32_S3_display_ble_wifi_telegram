@@ -7,7 +7,6 @@ ESP32 - Grown
 
 #include "comm_bt.h"
 
-
 NimBLECharacteristic* pTxBleChar = nullptr;
 static bool bleConnected = false;
 static unsigned long lastBleActivity = 0;
@@ -22,7 +21,8 @@ class BLEWriteCallback : public NimBLECharacteristicCallbacks {
             
             // Processa seus dados aqui
             String msg = String(value.c_str());
-            forwardToSTM32(value.c_str(), value.length());
+            uart_send_raw(value.c_str());
+            // forwardToSTM32(value.c_str(), value.length()); // Removido: agora usamos uart_send_raw
             // on_ser_comm(msg); 
             // Serial.println("RX BLE: " + msg);
         }
@@ -55,13 +55,13 @@ class BLEServerCallback : public NimBLEServerCallbacks {
 };
 
 
-  void onDisconnect(NimBLEServer* pServer) {
+void onDisconnect(NimBLEServer* pServer) {
     bleConnected = false;
     bt_connected = false;
     Serial.println("📴 Cliente BLE desconectado");
-    String msg = "0,0x03,0x05,0,#";
-    forwardToSTM32(msg.c_str(), msg.length());
-  }
+    // String msg = "0,0x03,0x05,0,#";
+    // forwardToSTM32(msg.c_str(), msg.length()); // Removido
+}
 
 
 void initBLE() { 
@@ -88,7 +88,7 @@ void initBLE() {
     NimBLEAdvertising* pAdvertising = NimBLEDevice::getAdvertising();
     pAdvertising->start();
    
-}
+  }
 }
 
 bool isBLEConnected() {
@@ -124,5 +124,33 @@ void handleBLELoop() {
 
 void bleActivity(){
     lastBleActivity = millis();
+}
+
+// =========================================================================
+// ENVIO DE MENSAGENS PARA O BLE (Substitui o antigo forwardToBLE do comm_serial)
+// =========================================================================
+void forwardToBLE(const String& msg) {
+    if (pTxBleChar) {
+        pTxBleChar->setValue(msg.c_str());
+        pTxBleChar->notify();
+    }
+}
+
+void forwardToBLE(const char* msg) {
+    if (pTxBleChar && msg) {
+        pTxBleChar->setValue(msg);
+        pTxBleChar->notify();
+    }
+}
+
+
+
+void ble_send_raw_notification(const char* msg) {
+    if (bt_connected) {
+        pTxBleChar->setValue(msg);
+        pTxBleChar->notify();
+    } else {
+        Serial.println("⚠️ BLE desconectado. PONG descartado.");
+    }
 }
 

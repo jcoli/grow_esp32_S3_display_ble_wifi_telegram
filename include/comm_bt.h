@@ -1,38 +1,33 @@
-/**
-Version: 0a
-Tecnocoli - 04/2024
-jcoli - Jeferson Coli - jcoli@teccnocoli.com.br
-espwroom32 - Grown
-**/
-
-// comm_bt.h
 #ifndef COMM_BT_H
 #define COMM_BT_H
 
 #include <Arduino.h>
 #include <NimBLEDevice.h>
-#include "comm_serial.h" // para repassar dados
-#include "tools.h"
 
-#define SERVICE_UUID "FF10"
-#define RX_CHAR_UUID "FF11" 
-#define TX_CHAR_UUID "FF12" 
+#include "defines.h"
+#include "uart_protocol.h"
 
 
+
+// UUIDs do serviço BLE 
+#define SERVICE_UUID   "FF10"
+#define RX_CHAR_UUID   "FF11"
+#define TX_CHAR_UUID   "FF12"
+
+// Variáveis globais do BLE
+extern NimBLECharacteristic* pTxBleChar;
 extern bool bt_connected;
 extern bool bt_enabled;
-//extern bool mqtt_connected;
-extern bool wifi_connected; 
 extern String bt_name;
 
 
-
-extern NimBLECharacteristic* pTxBleChar;
-
+// Funções públicas
 void initBLE();
-void handleBLELoop();
-void restartBLE();
 bool isBLEConnected();
+void handleBLELoop();
 void bleActivity();
+void forwardToBLE(const String& msg);   
+void forwardToBLE(const char* msg);     
+void ble_send_raw_notification(const char* msg); 
 
 #endif
