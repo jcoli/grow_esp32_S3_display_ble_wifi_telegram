@@ -6,6 +6,7 @@
 #include "driver/uart.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "defines.h"
 
 // ============================================================================
 // O uart_hal_esp32.cpp implementa a interface uart_hal.h para o ESP32-S3.

@@ -16,7 +16,7 @@ ESP32 - Grown
 #define VBAT_MAX 8.4
 #define VBAT_MIN 6.6  
 
-#define TEMP_MAX 50
+#define TEMP_MAX 50 
 #define TEMP_MIN 10
 
 static const char version[] = "2.0a";
@@ -27,7 +27,7 @@ static const char processor[] = "espwroom32";
 #define RXp2 16
 #define TXp2 17
 
-#define ESP_SERIAL Serial2
+// #define ESP_SERIAL UART_NUM_2
 
 
 // #define BROKER_ADDR  IPAddress(192,168,61,85)

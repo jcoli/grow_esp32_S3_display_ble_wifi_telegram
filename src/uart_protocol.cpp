@@ -88,16 +88,18 @@ static void reset_frame(void) {
 
 // Finaliza o frame (4 campos obrigatórios) e despacha.
 static void commit_frame(void) {
+    // Serial.println("commit_frame");
     if (field_count != 4) {
         reset_frame();
         return;
     }
-
-    bool accept_local =
-        (frame_from == GH_LOCAL_ID) ||
-        (frame_from == GH_BROADCAST_ID) ||
-        (accept_peer_cb && accept_peer_cb(frame_from));
-
+    // Serial.println("commit_frame 2");
+    bool accept_local = true;
+        // (frame_from == GH_LOCAL_ID) ||
+        // (frame_from == GH_BROADCAST_ID) ||
+        // (accept_peer_cb && accept_peer_cb(frame_from));
+    Serial.printf("[proto] from=%u svc=%u pid=%u val='%s'\n",
+              frame_from, frame_service, frame_pid, frame_value);
     if (accept_local) {
         // 1) Atualiza a fonte da verdade local.
         gh.setValueByServicePID(frame_service, frame_pid, frame_value);
@@ -115,6 +117,7 @@ static void commit_frame(void) {
 }
 
 static void parse_byte(uint8_t byte) {
+    // Serial.println("parse_byte");
     char c = (char)byte;
 
     switch (state) {
@@ -209,6 +212,7 @@ static void parse_byte(uint8_t byte) {
 
 // ===================== Interface pública =====================
 void uart_protocol_init(void) {
+    Serial.println("uart_protocol_init");
     rx_ring.head = rx_ring.tail = 0;
     tx_ring.head = tx_ring.tail = 0;
     reset_frame();
@@ -216,6 +220,7 @@ void uart_protocol_init(void) {
 }
 
 void uart_protocol_poll(void) {
+    // Serial.println("uart_protocol_poll");
     uart_hal_rx_pump();   // NOVO: puxa bytes do HardwareSerial
 
     uint8_t byte;
@@ -229,6 +234,7 @@ void uart_protocol_poll(void) {
 
 bool uart_send_value(uint8_t from, uint8_t service, uint16_t pid,
                      const char* value_str) {
+    Serial.println("uart_send_value");
     char frame[UART_MAX_FRAME_LEN];
     int len = snprintf(frame, sizeof(frame), "%u,%u,%u,%s,#",
                        (unsigned)from, (unsigned)service,
@@ -254,6 +260,7 @@ bool uart_send_local(uint8_t service, uint16_t pid, const char* value_str) {
 
 void uart_protocol_rx_byte_isr(uint8_t byte) {
     rb_push(&rx_ring, byte);
+    //  Serial.println("uart_protocol_rx_byte_isr");
 }
 
 int uart_protocol_tx_next_byte_isr(void) {

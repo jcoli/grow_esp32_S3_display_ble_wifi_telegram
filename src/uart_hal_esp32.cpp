@@ -4,14 +4,16 @@
 // HAL da UART sobre o driver ESP-IDF (UART1).
 // Ajuste PORT/PINOS conforme a fiacao real do ESP32-S3.
 // ============================================================================
-#define UART_PORT_NUM    UART_NUM_1
-#define UART_TX_PIN      17
-#define UART_RX_PIN      18
+#define UART_PORT_NUM    UART_NUM_2
+#define UART_TX_PIN      TXp2
+#define UART_RX_PIN      RXp2
 #define UART_BAUD        115200
 
 static bool _uart_started = false;
 
 void uart_hal_init(void) {
+    Serial.println("uart_hal_init");
+    if (_uart_started) return;
     uart_config_t cfg = {
         .baud_rate = UART_BAUD,
         .data_bits = UART_DATA_8_BITS,
@@ -20,10 +22,11 @@ void uart_hal_init(void) {
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
         .source_clk = UART_SCLK_DEFAULT,
     };
-    uart_driver_install(UART_PORT_NUM, 512, 512, 0, NULL, 0);
+    
     uart_param_config(UART_PORT_NUM, &cfg);
     uart_set_pin(UART_PORT_NUM, UART_TX_PIN, UART_RX_PIN,
                  UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    uart_driver_install(UART_PORT_NUM, 512, 512, 0, NULL, 0);
     _uart_started = true;
 }
 
@@ -33,6 +36,7 @@ void uart_hal_rx_pump(void) {
     if (!_uart_started) return;
     uint8_t buf[64];
     int n = uart_read_bytes(UART_PORT_NUM, buf, sizeof(buf), 0);
+    if (n > 0) Serial.printf("[rx] %d bytes\n", n);   // <-- so para diagnostico
     for (int i = 0; i < n; i++) {
         uart_protocol_rx_byte_isr(buf[i]);
     }

@@ -109,36 +109,33 @@ void handleCommandStart(const String& chat_id) {
 void handleCommandStatus(const String& chat_id) {
     // Lendo do gh (Single Source of Truth) em vez das variáveis antigas
     String msg = "📊 *Status Green Tomato*\n\n";
-    msg += "🌡️ *Temperatura:*\n";
-    msg += "Interna: " + String(gh.getFloat(2, 0, 0.0f), 1) + "°C\n";
-    msg += "Externa: " + String(gh.getFloat(2, 1, 0.0f), 1) + "°C\n\n";
-    msg += "💧 *Umidade:*\n";
-    msg += "Ar (Int): " + String(gh.getFloat(2, 2, 0.0f), 1) + "%\n";
-    msg += "Solo 1: " + String(gh.getFloat(2, 6, 0.0f), 1) + "%\n\n";
-    msg += "📈 *VPD: " + String(gh.getFloat(2, 4, 0.0f), 2) + " kPa*\n\n";
-    msg += "🕐 " + String(gh.getString(7, 0, "--:--")) + " - " + String(gh.getString(7, 1, "--/--"));
-    
+    msg += "Interna: " + String(gh.getSensorValue(0), 1) + "°C\n";
+    msg += "Externa: " + String(gh.getSensorValue(1), 1) + "°C\n\n";
+    msg += "Ar (Int): " + String(gh.getSensorValue(2), 1) + "%\n";
+    msg += "Solo 1: " + String(gh.getSensorValue(8), 1) + "%\n\n";
+    msg += "📈 *VPD: " + String(gh.getSensorValue(4), 2) + " kPa*\n\n";
+    msg += "🕐 " + String(gh.getValueS7(0)) + " - " + String(gh.getValueS7(1));
     bot->sendMessage(chat_id, msg, "Markdown");
 }
 
 void handleCommandLigarIrrigacao(const String& chat_id) {
-    uart_send_int(3, 9, 1); // Service 3, PID 9 = Irrigação 1 (Ligar)
-    bot->sendMessage(chat_id, "💧 *Irrigação ativada!*\nComando enviado ao controlador.");
+    uart_send_value(GH_LOCAL_ID, 4, 0x06, "1"); // pump_irr_on
+    gh.setActuatorValue(0x06, true);
 }
 
 void handleCommandDesligarIrrigacao(const String& chat_id) {
-    uart_send_int(3, 9, 0); // Service 3, PID 9 = Irrigação 1 (Desligar)
-    bot->sendMessage(chat_id, "⏹️ *Irrigação desativada!*\nComando enviado ao controlador.");
+    uart_send_value(GH_LOCAL_ID, 4, 0x06, "0");
+    gh.setActuatorValue(0x06, false);
 }
 
 void handleCommandAjuda(const String& chat_id) {
     String msg = "🍅 *Comandos Disponíveis:*\n\n";
-    msg += "/start - Iniciar bot\n";
-    msg += "/status - Status completo da estufa\n";
-    msg += "/ligar_irrigacao - Ligar bomba\n";
-    msg += "/desligar_irrigacao - Desligar bomba\n";
-    msg += "/ajuda - Mostrar esta ajuda";
-    bot->sendMessage(chat_id, msg, "Markdown");
+    msg += "Interna: " + String(gh.getSensorValue(0), 1) + "°C\n";
+    msg += "Externa: " + String(gh.getSensorValue(1), 1) + "°C\n\n";
+    msg += "Ar (Int): " + String(gh.getSensorValue(2), 1) + "%\n";
+    msg += "Solo 1: " + String(gh.getSensorValue(8), 1) + "%\n\n";
+    msg += "📈 *VPD: " + String(gh.getSensorValue(4), 2) + " kPa*\n\n";
+    msg += "🕐 " + String(gh.getValueS7(0)) + " - " + String(gh.getValueS7(1));
 }
 
 void checkAndSendAlerts() {
@@ -147,8 +144,8 @@ void checkAndSendAlerts() {
     bool alertSent = false;
     String alertMsg = "🚨 *ALERTA Green Tomato*\n\n";
     
-    float temp = gh.getFloat(2, 0, 0.0f);
-    float soil1 = gh.getFloat(2, 6, 0.0f);
+    float temp = gh.getSensorValue(0);
+    float soil1 = gh.getSensorValue(8);
     
     if (temp > 35.0) {
         alertMsg += "🔥 *Temp Alta: " + String(temp, 1) + "°C*\n\n";

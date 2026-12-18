@@ -61,5 +61,5 @@ static void on_uart_rx(uint8_t service, int32_t pid, const char* value) {
 }
 
 void system_control_init() {
-    uart_set_rx_callback(on_uart_rx);
+    // uart_set_rx_callback(on_uart_rx);
 }

@@ -13,7 +13,7 @@ void setup() {
 
     uart_protocol_set_accept_peer_callback(esp32_accept_peer);
     uart_protocol_set_foreign_callback(nullptr);   // ou publicar MQTT
-    uart_protocol_set_command_callback(nullptr);   // UI só lê o gh
+    uart_protocol_set_command_callback(esp32_command_dispatcher);   // UI só lê o gh
     uart_protocol_init();
     
     // 3. Registra o callback de controle (Service 6 e BLE)
@@ -29,7 +29,7 @@ void setup() {
 void loop() {
     // Comunicação não-bloqueante
     uart_protocol_poll();
-    uart_protocol_loop();
+    // uart_protocol_loop();
     handleWiFiLoop();
     handleMQTTLoop();
     handleBLELoop();

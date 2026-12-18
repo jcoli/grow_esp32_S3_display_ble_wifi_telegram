@@ -42,19 +42,19 @@ static void carregar_tela_por_indice(int index) {
         case 0: 
             tela_alvo = objects.first_screen; 
             lv_scr_load_anim(tela_alvo, LV_SCR_LOAD_ANIM_FADE_ON, 200, 0, false);
-            delay(250);
+            // delay(250);
             tick_screen_first_screen();
             break;
         case 1: 
             tela_alvo = objects.state_screen; 
             lv_scr_load_anim(tela_alvo, LV_SCR_LOAD_ANIM_FADE_ON, 200, 0, false);
-            delay(250);
+            // delay(250);
             tick_screen_state_screen();
             break;
         case 2: 
             tela_alvo = objects.settings_screen;
             lv_scr_load_anim(tela_alvo, LV_SCR_LOAD_ANIM_FADE_ON, 200, 0, false);
-            delay(250);
+            // delay(250);
             tick_screen_settings_screen();
             break;
         default: 
@@ -124,10 +124,13 @@ void Display::begin() {
         lv_scr_load_anim(objects.splash_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
     }
     
-    lv_timer_t* splash_timer = lv_timer_create(splash_timer_cb, 3000, NULL);
-    lv_timer_set_repeat_count(splash_timer, 1);
+    // lv_timer_t* splash_timer = lv_timer_create(splash_timer_cb, 3000, NULL);
+    Serial.println("✅ Display::begin splash_timer");
+    // lv_timer_set_repeat_count(splash_timer, 1);
+    Serial.println("✅ Display::begin splash_timer 1");
     
     auto_switch_timer = lv_timer_create(auto_switch_timer_cb, AUTO_SWITCH_INTERVAL, NULL);
+    Serial.println("✅ Display::begin splash_timer 2");
     
     initialized = true;
     Serial.println("✅ Setup completo: Display + LVGL + EEZ-UI!");
@@ -175,65 +178,71 @@ void Display::previousScreen() {
 // ATUALIZAÇÃO DE DADOS (LÊ DIRETO DO SINGLE SOURCE OF TRUTH)
 // ============================================================
 void Display::updateGreenhouseData() {
-    // Serial.println("Display::updateGreenhouseData()");
-    char fmt[32];
+    static char fmt[16];
+    static char tbuf[8];
 
-    // 1. Temperaturas e Umidades (Service 2)
-    snprintf(fmt, sizeof(fmt), "%.1f", gh.getFloat(2, 0, 0.0f)); set_var_temp_int(fmt);
-    snprintf(fmt, sizeof(fmt), "%.1f", gh.getFloat(2, 1, 0.0f)); set_var_temp_ext(fmt);
-    snprintf(fmt, sizeof(fmt), "%.1f", gh.getFloat(2, 2, 0.0f)); set_var_hum_int(fmt);
-    snprintf(fmt, sizeof(fmt), "%.1f", gh.getFloat(2, 3, 0.0f)); set_var_hum_ext(fmt);
-    
-    // 2. VPD (Service 2, PID 4)
-    snprintf(fmt, sizeof(fmt), "%.2f", gh.getFloat(2, 4, 0.0f)); set_var_vpd(fmt);
-    
-    // 3. Data e Hora (Service 7 - Strings)
-    set_var_time(gh.getString(7, 0, "--:--"));
-    set_var_date(gh.getString(7, 1, "--/--"));
+    // =========================================================================
+    // SENSORES (Service 2)
+    // =========================================================================
+    snprintf(fmt, sizeof(fmt), "%.1f", gh.getSensorValue(0));  set_var_temp_int(fmt);
+    snprintf(fmt, sizeof(fmt), "%.1f", gh.getSensorValue(1));  set_var_temp_ext(fmt);
+    snprintf(fmt, sizeof(fmt), "%.1f", gh.getSensorValue(2));  set_var_hum_int(fmt);
+    snprintf(fmt, sizeof(fmt), "%.1f", gh.getSensorValue(3));  set_var_hum_ext(fmt);
+    snprintf(fmt, sizeof(fmt), "%.2f", gh.getSensorValue(4));  set_var_vpd(fmt);
 
-    // 4. Status de Conectividade (Lidos das variáveis globais do ESP32)
-    set_var_wifi_connected(wifi_connected);
-    set_var_bt_connected(bt_connected);
-    set_var_ha_connected(ha_connected);
+    // =========================================================================
+    // HORA / DATA — do RTC do ESP32 (nao do gh)
+    // =========================================================================
+    time_t now = time(nullptr);
+    struct tm* t = localtime(&now);
+    snprintf(tbuf, sizeof(tbuf), "%02d:%02d", t->tm_hour, t->tm_min);
+    set_var_time(tbuf);
+    snprintf(tbuf, sizeof(tbuf), "%02d/%02d", t->tm_mday, t->tm_mon + 1);
+    set_var_date(tbuf);
 
-    // 5. Alertas de Nível (Service 1 - Bool)
-    set_var_level_irrig_l(gh.getBool(1, 2, false));
-    set_var_level_irrig_ll(gh.getBool(1, 3, false));
-    set_var_level_hum_l(gh.getBool(1, 1, false));
+    // =========================================================================
+    // LEVELS (Service 3)
+    // =========================================================================
+    set_var_level_irrig_l(gh.getStatusValue(0x00));    // level_irrig_l
+    set_var_level_irrig_ll(gh.getStatusValue(0x01));   // level_irrig_ll
+    set_var_level_hum_l(gh.getStatusValue(0x02));      // level_hum_l
 
-    // 6. Atuadores (Service 3 - Bool)
-    set_var_fan1_inf_on(gh.getBool(3, 0, false));
-    set_var_fan2_inf_on(gh.getBool(3, 1, false));
-    set_var_fan3_inf_on(gh.getBool(3, 2, false));
-    set_var_light1_on(gh.getBool(3, 3, false));
-    set_var_relay_1_on(gh.getBool(3, 11, false));
-    set_var_relay_2_on(gh.getBool(3, 12, false));
-    set_var_relay_3_on(gh.getBool(3, 13, false));
-    set_var_relay_4_on(gh.getBool(3, 14, false));
+    // =========================================================================
+    // ATUADORES (Service 4) — PID canonico do STM32
+    // =========================================================================
+    set_var_fan1_inf_on(gh.getActuatorValue(0x00));    // fan1_on
+    set_var_fan2_inf_on(gh.getActuatorValue(0x01));    // fan2_on
+    set_var_fan3_inf_on(gh.getActuatorValue(0x02));    // fan3_on
+    set_var_light1_on(gh.getActuatorValue(0x03));      // light_on
+    set_var_relay_1_on(gh.getActuatorValue(0x09));     // relay_1_on
+    set_var_relay_2_on(gh.getActuatorValue(0x0A));     // relay_2_on
+    set_var_relay_3_on(gh.getActuatorValue(0x0B));     // relay_3_on
+    set_var_relay_4_on(gh.getActuatorValue(0x0C));     // relay_4_on
 
-    // // 7. PWMs Atuais (Service 5 - Float)
-    // snprintf(fmt, sizeof(fmt), "%.0f", gh.getFloat(5, 0, 0.0f)); set_var_fan1_pwm_str(fmt);
-    // snprintf(fmt, sizeof(fmt), "%.0f", gh.getFloat(5, 1, 0.0f)); set_var_fan2_pwm_str(fmt);
-    // snprintf(fmt, sizeof(fmt), "%.0f", gh.getFloat(5, 2, 0.0f)); set_var_fan3_pwm_str(fmt);
-    // snprintf(fmt, sizeof(fmt), "%.0f", gh.getFloat(5, 3, 0.0f)); set_var_light_pwm_str(fmt);
+    // =========================================================================
+    // PWM (Service 5)
+    // =========================================================================
+    snprintf(fmt, sizeof(fmt), "%.0f", (float)gh.getValueS5(0)); set_var_fan1_pwm_str(fmt);
+    snprintf(fmt, sizeof(fmt), "%.0f", (float)gh.getValueS5(1)); set_var_fan2_pwm_str(fmt);
+    snprintf(fmt, sizeof(fmt), "%.0f", (float)gh.getValueS5(2)); set_var_fan3_pwm_str(fmt);
+    snprintf(fmt, sizeof(fmt), "%.0f", (float)gh.getValueS5(3)); set_var_light_pwm_str(fmt);
 
-    snprintf(fmt, sizeof(fmt), "%.0f", gh.getFloat(5, 0, 0.0f)); 
-    snprintf(fmt, sizeof(fmt), "%.0f", gh.getFloat(5, 1, 0.0f)); 
-    snprintf(fmt, sizeof(fmt), "%.0f", gh.getFloat(5, 2, 0.0f)); 
-    snprintf(fmt, sizeof(fmt), "%.0f", gh.getFloat(5, 3, 0.0f)); 
+    // =========================================================================
+    // HORARIOS AGENDADOS — Service 1 (pares hora/min, formatados HH:MM)
+    // =========================================================================
+    snprintf(fmt, sizeof(fmt), "%02d:%02d", gh.getValueS1(0x06), gh.getValueS1(0x07)); set_var_light_on_time_str(fmt);
+    snprintf(fmt, sizeof(fmt), "%02d:%02d", gh.getValueS1(0x08), gh.getValueS1(0x09)); set_var_light_off_time_str(fmt);
+    snprintf(fmt, sizeof(fmt), "%02d:%02d", gh.getValueS1(0x10), gh.getValueS1(0x11)); set_var_irr_1_time_str(fmt);
+    snprintf(fmt, sizeof(fmt), "%02d:%02d", gh.getValueS1(0x12), gh.getValueS1(0x13)); set_var_irr_2_time_str(fmt);
 
-
-    // 8. Settings de Horário (Assumindo que o STM32 manda string formatada)
-    set_var_light_on_time_str(gh.getString(7, 2, "00:00"));
-    set_var_light_off_time_str(gh.getString(7, 3, "00:00"));
-    set_var_irr_1_time_str(gh.getString(7, 4, "00:00"));
-    set_var_irr_2_time_str(gh.getString(7, 5, "00:00"));
-
-    // 9. PWMs de configuração dos Fans (Settings)
-    // Se o STM32 mandar como Int, use getInt(). Se mandar Float, use getFloat()
-    snprintf(fmt, sizeof(fmt), "%d", gh.getInt(4, 0, 0)); set_var_fan_pwm_light_str(fmt);
-    snprintf(fmt, sizeof(fmt), "%d", gh.getInt(4, 1, 0)); set_var_fan_pwm_dark_str(fmt);
+    // =========================================================================
+    // PWM light/dark — setpoints S1 (fan1_pwm_light_stp = 0x18, fan1_pwm_stp = 0x15)
+    // Confirmar se o mapeamento e' esse mesmo ou se a UI espera S5 (PWM atual).
+    // =========================================================================
+    snprintf(fmt, sizeof(fmt), "%d", gh.getValueS1(0x18)); set_var_fan_pwm_light_str(fmt);
+    snprintf(fmt, sizeof(fmt), "%d", gh.getValueS1(0x15)); set_var_fan_pwm_dark_str(fmt);
 }
+
 
 bool Display::isInitialized() {
     return initialized;

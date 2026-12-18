@@ -21,7 +21,9 @@ class BLEWriteCallback : public NimBLECharacteristicCallbacks {
             
             // Processa seus dados aqui
             String msg = String(value.c_str());
-            uart_send_raw(value.c_str());
+            char buf[64];
+            snprintf(buf, sizeof(buf), "%s", value.c_str());
+            uart_send_value(GH_LOCAL_ID, 9, 1, buf);
             // forwardToSTM32(value.c_str(), value.length()); // Removido: agora usamos uart_send_raw
             // on_ser_comm(msg); 
             // Serial.println("RX BLE: " + msg);
