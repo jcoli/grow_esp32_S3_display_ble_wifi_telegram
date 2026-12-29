@@ -419,6 +419,7 @@ void mqtt_stop() {
 
 bool mqttInit() {
     delay(1000);
+    ha_enabled = true;
     if (!ha_enabled) return false;
     if (!wifi_connected) {
         Serial.println("Wifi not connect - broker");

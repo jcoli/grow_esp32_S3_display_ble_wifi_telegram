@@ -67,6 +67,7 @@ void onDisconnect(NimBLEServer* pServer) {
 
 
 void initBLE() { 
+    bt_enabled = true;
   if (bt_enabled){
     Serial.println("Init BLE");
     

@@ -36,7 +36,7 @@ void uart_hal_rx_pump(void) {
     if (!_uart_started) return;
     uint8_t buf[64];
     int n = uart_read_bytes(UART_PORT_NUM, buf, sizeof(buf), 0);
-    if (n > 0) Serial.printf("[rx] %d bytes\n", n);   // <-- so para diagnostico
+    // if (n > 0) Serial.printf("[rx] %d bytes\n", n);   // <-- so para diagnostico
     for (int i = 0; i < n; i++) {
         uart_protocol_rx_byte_isr(buf[i]);
     }

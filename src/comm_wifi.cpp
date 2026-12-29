@@ -6,10 +6,12 @@ ESP32 - Grown
 #include "comm_wifi.h"
 #include "greenhouse_instance.h"
 #include "uart_protocol.h"
+#include <sys/time.h>
 
 void initWiFi() {
     String ssid = gh.getValueS7(0); // ssid_name
     String pwd  = gh.getValueS7(1); // ssid_pwd
+    wifi_enabled = true;
 
     Serial.println(" Init WIFI");
     if (ssid.length() == 0) {
@@ -68,12 +70,7 @@ void sendTimeToSTM32() {
 
     char time_str[16];
     char date_str[16];
-    snprintf(time_str, sizeof(time_str), "%02d:%02d", tm_info->tm_hour, tm_info->tm_min);
-    snprintf(date_str, sizeof(date_str), "%02d/%02d", tm_info->tm_mday, tm_info->tm_mon + 1);
-
-    gh.setValueS7(0, time_str); // time para a tela
-    gh.setValueS7(1, date_str); // date para a tela
-
+    
     char datetime_payload[64];
     snprintf(datetime_payload, sizeof(datetime_payload), "%d,%d,%d,%d,%d,%d,%d",
              tm_info->tm_year + 1900, tm_info->tm_mon + 1, tm_info->tm_mday,

@@ -80,8 +80,9 @@ const char* get_var_irr_2_time_str() {
     return buf_str;
 }
 
-const char* get_var_fan_pwm_light_str() { snprintf(buf_str, sizeof(buf_str), "%d", gh.getValueS5(0)); return buf_str; }
-const char* get_var_fan_pwm_dark_str()  { snprintf(buf_str, sizeof(buf_str), "%d", gh.getValueS5(1)); return buf_str; }
+const char* get_var_fan_pwm_light_str() { snprintf(buf_str, sizeof(buf_str), "%d", gh.getValueS1(0x18)); return buf_str; }
+const char* get_var_fan_pwm_dark_str()  { snprintf(buf_str, sizeof(buf_str), "%d", gh.getValueS1(0x15)); return buf_str; }
+
 
 // ============================================================================
 // SETTERS DE ATUADORES — chamados pela UI quando usuario aciona switch
@@ -132,8 +133,8 @@ void set_var_fan1_pwm_str(const char* s)  { int nv = atoi(s); if (gh.getValueS5(
 void set_var_fan2_pwm_str(const char* s)  { int nv = atoi(s); if (gh.getValueS5(1) == nv) return; gh.setValueS5(1, nv); char b[8]; snprintf(b, sizeof(b), "%d", nv); uart_send_value(GH_LOCAL_ID, 5, 1, b); }
 void set_var_fan3_pwm_str(const char* s)  { int nv = atoi(s); if (gh.getValueS5(2) == nv) return; gh.setValueS5(2, nv); char b[8]; snprintf(b, sizeof(b), "%d", nv); uart_send_value(GH_LOCAL_ID, 5, 2, b); }
 void set_var_light_pwm_str(const char* s) { int nv = atoi(s); if (gh.getValueS5(3) == nv) return; gh.setValueS5(3, nv); char b[8]; snprintf(b, sizeof(b), "%d", nv); uart_send_value(GH_LOCAL_ID, 5, 3, b); }
-void set_var_fan_pwm_light_str(const char* s) { int nv = atoi(s); if (gh.getValueS5(0) == nv) return; gh.setValueS5(0, nv); char b[8]; snprintf(b, sizeof(b), "%d", nv); uart_send_value(GH_LOCAL_ID, 5, 0, b); }
-void set_var_fan_pwm_dark_str(const char* s)  { int nv = atoi(s); if (gh.getValueS5(1) == nv) return; gh.setValueS5(1, nv); char b[8]; snprintf(b, sizeof(b), "%d", nv); uart_send_value(GH_LOCAL_ID, 5, 1, b); }
+void set_var_fan_pwm_light_str(const char* s) { int nv = atoi(s); if (gh.getValueS1(0x18) == nv) return; gh.setValueS1(0x18, nv); char b[8]; snprintf(b, sizeof(b), "%d", nv); uart_send_value(GH_LOCAL_ID, 1, 0x18, b); }
+void set_var_fan_pwm_dark_str(const char* s)  { int nv = atoi(s); if (gh.getValueS1(0x15) == nv) return; gh.setValueS1(0x15, nv); char b[8]; snprintf(b, sizeof(b), "%d", nv); uart_send_value(GH_LOCAL_ID, 1, 0x15, b); }
 
 // ============================================================================
 // SETTERS DE DISPLAY — exigidos por ui.c (native_vars[]) e chamados por

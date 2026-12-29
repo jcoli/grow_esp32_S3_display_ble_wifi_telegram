@@ -1,25 +1,23 @@
-// src/esp32_command_dispatcher.cpp
 #include "esp32_command_dispatcher.h"
 #include "uart_protocol.h"
-#include "display.h"
+#include <time.h>
+#include <sys/time.h>
 #include <stdio.h>
 
-// Referencias externas (declaradas no display.h / comm_bt.h, ver nota no fim)
-
+extern void initWiFi();
+extern void initBLE();
+extern bool mqttInit();
 extern void bleActivity();
 
 static void setup_rtc_from_value(const char* value) {
+    Serial.printf("setup_rtc_from_value");
     int year, month, day, hour, minute, second;
     if (sscanf(value, "%d,%d,%d,%d,%d,%d",
                &year, &month, &day, &hour, &minute, &second) != 6) {
-        Serial.printf("[s9] setup_rtc: bad value '%s'\n", value);
+        Serial.printf("[s9] bad value '%s'\n", value);
         return;
     }
-
-    // Se ja temos hora valida (NTP sincronizou em algum momento), ignora:
-    // o relogio do ESP32 e' mais preciso que o RTC do STM32.
-    time_t now = time(nullptr);
-    if (now > 1700000000) return;   // > Nov/2023
+    if (year < 100) year += 2000;   // STM32 RTC manda 2 digitos (ex.: 26 → 2026)
 
     struct tm tm_rtc = {0};
     tm_rtc.tm_year = year - 1900;
@@ -28,28 +26,39 @@ static void setup_rtc_from_value(const char* value) {
     tm_rtc.tm_hour = hour;
     tm_rtc.tm_min  = minute;
     tm_rtc.tm_sec  = second;
+    tm_rtc.tm_isdst = -1;           // deixa o mktime resolver DST/TZ
 
     time_t t = mktime(&tm_rtc);
-    if (t <= 0) return;
+    if (t <= 0) {
+        Serial.printf("[s9] mktime failed for %04d-%02d-%02d\n", year, month, day);
+        return;
+    }
 
     struct timeval tv = { .tv_sec = t, .tv_usec = 0 };
     settimeofday(&tv, nullptr);
-    Serial.printf("[s9] RTC fallback do STM32: %04d-%02d-%02d %02d:%02d:%02d\n",
+    Serial.printf("[s9] RTC set: %04d-%02d-%02d %02d:%02d:%02d\n",
                   year, month, day, hour, minute, second);
 }
 
 void esp32_command_dispatcher(uint8_t service, uint16_t pid, const char* value) {
-    if (service != 0x09) return;   // so S9
+    
 
-    switch (pid) {
-        case 0x02:
-        case 0x09:
-            setup_rtc_from_value(value);
-            break;
-        case 0x03:
-            bleActivity();
-            break;
-        default:
-            break;
+    if (service == 6) {
+        Serial.printf("[cmd] svc=%u pid=%u val='%s'\n", service, pid, value);
+        switch (pid) {
+            case 0: initWiFi();
+            case 1: initBLE();
+            case 2: mqttInit();
+            default: break;
+        }
+    }    
+    if (service == 9) {
+        Serial.printf("[cmd] svc=%u pid=%u val='%s'\n", service, pid, value);
+        switch (pid) {
+            case 2:
+            case 9: setup_rtc_from_value(value); break;
+            case 3: bleActivity(); break;
+            default: break;
+        }
     }
 }

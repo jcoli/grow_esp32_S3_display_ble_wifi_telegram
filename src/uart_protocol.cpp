@@ -98,8 +98,8 @@ static void commit_frame(void) {
         // (frame_from == GH_LOCAL_ID) ||
         // (frame_from == GH_BROADCAST_ID) ||
         // (accept_peer_cb && accept_peer_cb(frame_from));
-    Serial.printf("[proto] from=%u svc=%u pid=%u val='%s'\n",
-              frame_from, frame_service, frame_pid, frame_value);
+    // Serial.printf("[proto] from=%u svc=%u pid=%u val='%s'\n",
+            //   frame_from, frame_service, frame_pid, frame_value);
     if (accept_local) {
         // 1) Atualiza a fonte da verdade local.
         gh.setValueByServicePID(frame_service, frame_pid, frame_value);
